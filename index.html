@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D FPS Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            background: #000;
+            color: #fff;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100vh;
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 18px;
+            z-index: 100;
+        }
+
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 30px;
+            height: 30px;
+            border: 2px solid rgba(0, 255, 0, 0.7);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+
+        .crosshair-dot {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 4px;
+            height: 4px;
+            background: rgba(0, 255, 0, 0.7);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        #stats {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            font-size: 16px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-left: 3px solid #00ff00;
+        }
+
+        #health-bar {
+            width: 200px;
+            height: 20px;
+            background: #333;
+            border: 2px solid #fff;
+            margin-top: 10px;
+            overflow: hidden;
+        }
+
+        #health-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00);
+            width: 100%;
+            transition: width 0.2s;
+        }
+
+        #enemies-count {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            font-size: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 20px;
+            border: 2px solid #ff0000;
+        }
+
+        #game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 40px;
+            text-align: center;
+            border: 3px solid #ff0000;
+            display: none;
+            z-index: 200;
+            border-radius: 10px;
+        }
+
+        #game-over h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            color: #ff0000;
+        }
+
+        #game-over p {
+            font-size: 24px;
+            margin: 10px 0;
+        }
+
+        #game-over button {
+            margin-top: 30px;
+            padding: 15px 30px;
+            font-size: 18px;
+            background: #00ff00;
+            color: #000;
+            border: none;
+            cursor: pointer;
+            border-radius: 5px;
+            font-weight: bold;
+        }
+
+        #game-over button:hover {
+            background: #00cc00;
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            font-size: 14px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border: 2px solid #00ff00;
+            max-width: 300px;
+        }
+
+        .ammo-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            background: #ffff00;
+            margin-right: 3px;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <div>AMMO: <span id="ammo">30</span></div>
+        <div>KILLS: <span id="kills">0</span></div>
+        <div id="health-bar">
+            <div id="health-bar-fill"></div>
+        </div>
+    </div>
+
+    <div id="crosshair">
+        <div class="crosshair-dot"></div>
+    </div>
+
+    <div id="enemies-count">
+        ENEMIES: <span id="enemy-count">0</span>
+    </div>
+
+    <div id="stats">
+        Health: <span id="health">100</span>/100
+    </div>
+
+    <div id="instructions">
+        <strong>CONTROLS:</strong><br>
+        W/A/S/D - Move<br>
+        Mouse - Look Around<br>
+        Click/Space - Shoot<br>
+        P - Pause<br>
+        R - Reload
+    </div>
+
+    <div id="game-over">
+        <h1>GAME OVER</h1>
+        <p>You were eliminated!</p>
+        <p>Kills: <span id="final-kills">0</span></p>
+        <p>Final Health: <span id="final-health">0</span></p>
+        <button onclick="location.reload()">RESTART</button>
+    </div>
+
+    <!-- Three.js Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    
+    <!-- Game Script -->
+    <script>
+        // ===== AUDIO SETUP =====
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+        // Create sound effects using Web Audio API
+        function playSound(type, volume = 0.5) {
+            const now = audioContext.currentTime;
+            
+            switch(type) {
+                case 'shoot':
+                    // Gunshot sound
+                    const osc = audioContext.createOscillator();
+                    const gain = audioContext.createGain();
+                    osc.connect(gain);
+                    gain.connect(audioContext.destination);
+                    osc.frequency.setValueAtTime(150, now);
+                    osc.frequency.exponentialRampToValueAtTime(0.01, now + 0.1);
+                    gain.gain.setValueAtTime(volume, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                    osc.start(now);
+                    osc.stop(now + 0.1);
+                    break;
+                    
+                case 'hit':
+                    // Enemy hit sound
+                    const osc2 = audioContext.createOscillator();
+                    const gain2 = audioContext.createGain();
+                    osc2.connect(gain2);
+                    gain2.connect(audioContext.destination);
+                    osc2.frequency.setValueAtTime(400, now);
+                    osc2.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+                    gain2.gain.setValueAtTime(volume, now);
+                    gain2.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                    osc2.start(now);
+                    osc2.stop(now + 0.1);
+                    break;
+                    
+                case 'kill':
+                    // Victory sound
+                    const osc3 = audioContext.createOscillator();
+                    const gain3 = audioContext.createGain();
+                    osc3.connect(gain3);
+                    gain3.connect(audioContext.destination);
+                    osc3.frequency.setValueAtTime(800, now);
+                    osc3.frequency.exponentialRampToValueAtTime(1200, now + 0.2);
+                    gain3.gain.setValueAtTime(volume, now);
+                    gain3.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                    osc3.start(now);
+                    osc3.stop(now + 0.2);
+                    break;
+                    
+                case 'damage':
+                    // Player damage sound
+                    const osc4 = audioContext.createOscillator();
+                    const gain4 = audioContext.createGain();
+                    osc4.connect(gain4);
+                    gain4.connect(audioContext.destination);
+                    osc4.frequency.setValueAtTime(200, now);
+                    osc4.frequency.exponentialRampToValueAtTime(50, now + 0.15);
+                    gain4.gain.setValueAtTime(volume, now);
+                    gain4.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                    osc4.start(now);
+                    osc4.stop(now + 0.15);
+                    break;
+                    
+                case 'reload':
+                    // Reload sound
+                    const osc5 = audioContext.createOscillator();
+                    const gain5 = audioContext.createGain();
+                    osc5.connect(gain5);
+                    gain5.connect(audioContext.destination);
+                    osc5.frequency.setValueAtTime(300, now);
+                    osc5.frequency.setValueAtTime(200, now + 0.2);
+                    gain5.gain.setValueAtTime(0.2, now);
+                    gain5.gain.setValueAtTime(0.1, now + 0.3);
+                    osc5.start(now);
+                    osc5.stop(now + 0.3);
+                    break;
+            }
+        }
+
+        // ===== THREE.JS SETUP =====
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1a1a2e);
+        scene.fog = new THREE.Fog(0x1a1a2e, 500, 1000);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 2, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFShadowShadowMap;
+        document.body.appendChild(renderer.domElement);
+
+        // ===== LIGHTING =====
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(50, 50, 50);
+        directionalLight.castShadow = true;
+        directionalLight.shadow.mapSize.width = 2048;
+        directionalLight.shadow.mapSize.height = 2048;
+        directionalLight.shadow.camera.far = 200;
+        directionalLight.shadow.camera.left = -100;
+        directionalLight.shadow.camera.right = 100;
+        directionalLight.shadow.camera.top = 100;
+        directionalLight.shadow.camera.bottom = -100;
+        scene.add(directionalLight);
+
+        // ===== GAME WORLD =====
+        // Ground
+        const groundGeometry = new THREE.PlaneGeometry(200, 200);
+        const groundMaterial = new THREE.MeshLambertMaterial({ color: 0x2d5016 });
+        const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Create walls/obstacles
+        function createWall(x, z, width, height, depth, color = 0x666666) {
+            const geometry = new THREE.BoxGeometry(width, height, depth);
+            const material = new THREE.MeshPhongMaterial({ color });
+            const wall = new THREE.Mesh(geometry, material);
+            wall.position.set(x, height / 2, z);
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            scene.add(wall);
+            return wall;
+        }
+
+        // Create maze-like environment
+        createWall(0, -50, 200, 5, 2);
+        createWall(0, 50, 200, 5, 2);
+        createWall(-50, 0, 2, 5, 200);
+        createWall(50, 0, 2, 5, 200);
+        createWall(-30, -30, 20, 4, 2, 0x884444);
+        createWall(30, 30, 20, 4, 2, 0x884444);
+        createWall(-30, 30, 2, 4, 20, 0x884444);
+        createWall(30, -30, 2, 4, 20, 0x884444);
+
+        // ===== PLAYER SETUP =====
+        const player = {
+            position: new THREE.Vector3(0, 2, 0),
+            velocity: new THREE.Vector3(0, 0, 0),
+            health: 100,
+            maxHealth: 100,
+            ammo: 30,
+            maxAmmo: 30,
+            kills: 0,
+            speed: 0.3,
+            jumpForce: 0.5,
+            isJumping: false,
+            canShoot: true,
+            shootCooldown: 100,
+            lastShootTime: 0
+        };
+
+        camera.position.copy(player.position);
+
+        // ===== ENEMY CLASS =====
+        class Enemy {
+            constructor(x, z) {
+                this.position = new THREE.Vector3(x, 2, z);
+                this.velocity = new THREE.Vector3(0, 0, 0);
+                this.health = 30;
+                this.maxHealth = 30;
+                this.speed = 0.15;
+                this.attackRange = 15;
+                this.attackCooldown = 1000;
+                this.lastAttackTime = 0;
+                this.detectionRange = 80;
+                this.targetPlayer = false;
+
+                // Create enemy mesh
+                const geometry = new THREE.BoxGeometry(1.5, 2, 1.5);
+                const material = new THREE.MeshPhongMaterial({ color: 0xff0000 });
+                this.mesh = new THREE.Mesh(geometry, material);
+                this.mesh.position.copy(this.position);
+                this.mesh.castShadow = true;
+                this.mesh.receiveShadow = true;
+                scene.add(this.mesh);
+
+                // Health bar
+                const barGeometry = new THREE.PlaneGeometry(2, 0.3);
+                const barMaterial = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+                this.healthBar = new THREE.Mesh(barGeometry, barMaterial);
+                scene.add(this.healthBar);
+            }
+
+            update(playerPos, deltaTime) {
+                const distToPlayer = this.position.distanceTo(playerPos);
+
+                // Detection
+                if (distToPlayer < this.detectionRange) {
+                    this.targetPlayer = true;
+                } else if (distToPlayer > this.detectionRange * 1.5) {
+                    this.targetPlayer = false;
+                }
+
+                if (this.targetPlayer) {
+                    // Chase player
+                    const direction = new THREE.Vector3().subVectors(playerPos, this.position).normalize();
+                    this.velocity.x = direction.x * this.speed;
+                    this.velocity.z = direction.z * this.speed;
+
+                    // Attack if close enough
+                    const now = Date.now();
+                    if (distToPlayer < this.attackRange && now - this.lastAttackTime > this.attackCooldown) {
+                        this.attack(playerPos);
+                        this.lastAttackTime = now;
+                    }
+                } else {
+                    // Wander
+                    if (Math.random() < 0.01) {
+                        this.velocity.x = (Math.random() - 0.5) * this.speed * 2;
+                        this.velocity.z = (Math.random() - 0.5) * this.speed * 2;
+                    }
+                }
+
+                // Gravity
+                this.velocity.y -= 0.01;
+
+                // Collision with ground
+                if (this.position.y <= 2) {
+                    this.position.y = 2;
+                    this.velocity.y = 0;
+                }
+
+                // Update position
+                this.position.add(this.velocity);
+
+                // Boundary check
+                this.position.x = Math.max(-90, Math.min(90, this.position.x));
+                this.position.z = Math.max(-90, Math.min(90, this.position.z));
+
+                // Update mesh
+                this.mesh.position.copy(this.position);
+
+                // Update health bar
+                this.healthBar.position.set(this.position.x, this.position.y + 1.5, this.position.z);
+                this.healthBar.scale.x = this.health / this.maxHealth;
+
+                // Face player
+                this.mesh.lookAt(playerPos);
+            }
+
+            attack(playerPos) {
+                // Enemy deals damage to player
+                const damage = 10;
+                player.health -= damage;
+                playSound('damage', 0.3);
+                updateUI();
+
+                if (player.health <= 0) {
+                    endGame();
+                }
+            }
+
+            takeDamage(amount) {
+                this.health -= amount;
+                playSound('hit', 0.5);
+                
+                if (this.health <= 0) {
+                    playSound('kill', 0.5);
+                    player.kills++;
+                    return true;
+                }
+                return false;
+            }
+
+            remove() {
+                scene.remove(this.mesh);
+                scene.remove(this.healthBar);
+            }
+        }
+
+        // ===== GAME STATE =====
+        let enemies = [];
+        let gameActive = true;
+        let spawnCounter = 0;
+        let spawnInterval = 300; // Spawn enemy every 300 frames
+
+        function spawnEnemy() {
+            const angle = Math.random() * Math.PI * 2;
+            const distance = 40 + Math.random() * 30;
+            const x = Math.cos(angle) * distance;
+            const z = Math.sin(angle) * distance;
+            const enemy = new Enemy(x, z);
+            enemies.push(enemy);
+            updateUI();
+        }
+
+        // ===== INPUT HANDLING =====
+        const keys = {};
+        document.addEventListener('keydown', (e) => {
+            keys[e.key.toLowerCase()] = true;
+            
+            if (e.key.toLowerCase() === 'r') {
+                player.ammo = player.maxAmmo;
+                playSound('reload', 0.3);
+                updateUI();
+            }
+            
+            if (e.key.toLowerCase() === 'p') {
+                gameActive = !gameActive;
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key.toLowerCase()] = false;
+        });
+
+        // Shooting
+        document.addEventListener('click', shoot);
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault();
+                shoot();
+            }
+        });
+
+        function shoot() {
+            if (!gameActive || !player.canShoot || player.ammo <= 0) return;
+
+            player.ammo--;
+            player.canShoot = false;
+            player.lastShootTime = Date.now();
+
+            playSound('shoot', 0.5);
+            updateUI();
+
+            // Raycasting for hit detection
+            const raycaster = new THREE.Raycaster(camera.position, camera.getWorldDirection(new THREE.Vector3()));
+            const intersects = raycaster.intersectObjects(enemies.map(e => e.mesh));
+
+            if (intersects.length > 0) {
+                const hitEnemy = enemies.find(e => e.mesh === intersects[0].object);
+                if (hitEnemy && hitEnemy.takeDamage(25)) {
+                    hitEnemy.remove();
+                    enemies = enemies.filter(e => e !== hitEnemy);
+                    updateUI();
+                }
+            }
+
+            // Reload cooldown
+            setTimeout(() => {
+                player.canShoot = true;
+            }, player.shootCooldown);
+        }
+
+        // Mouse look
+        let mouseX = 0;
+        let mouseY = 0;
+        let euler = new THREE.Euler(0, 0, 0, 'YXZ');
+        let pi_2 = Math.PI / 2;
+
+        document.addEventListener('mousemove', (event) => {
+            mouseX += event.movementX * 0.003;
+            mouseY += event.movementY * 0.003;
+            mouseY = Math.max(-pi_2, Math.min(pi_2, mouseY));
+            euler.setFromQuaternion(camera.quaternion);
+            euler.order = 'YXZ';
+            euler.rotationY -= mouseX;
+            euler.rotationX -= mouseY;
+            camera.quaternion.setFromEuler(euler);
+        });
+
+        // Lock pointer on click
+        document.addEventListener('click', () => {
+            document.body.requestPointerLock = document.body.requestPointerLock || document.body.mozRequestPointerLock;
+            document.body.requestPointerLock();
+        });
+
+        // ===== UI UPDATE =====
+        function updateUI() {
+            document.getElementById('health').textContent = Math.max(0, player.health);
+            document.getElementById('health-bar-fill').style.width = (player.health / player.maxHealth * 100) + '%';
+            document.getElementById('ammo').textContent = player.ammo;
+            document.getElementById('kills').textContent = player.kills;
+            document.getElementById('enemy-count').textContent = enemies.length;
+        }
+
+        function endGame() {
+            gameActive = false;
+            document.getElementById('game-over').style.display = 'block';
+            document.getElementById('final-kills').textContent = player.kills;
+            document.getElementById('final-health').textContent = Math.max(0, player.health);
+        }
+
+        // ===== ANIMATION LOOP =====
+        let lastTime = Date.now();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (!gameActive) {
+                renderer.render(scene, camera);
+                return;
+            }
+
+            const now = Date.now();
+            const deltaTime = now - lastTime;
+            lastTime = now;
+
+            // Player movement
+            const moveDirection = new THREE.Vector3();
+            if (keys['w']) moveDirection.z -= 1;
+            if (keys['s']) moveDirection.z += 1;
+            if (keys['a']) moveDirection.x -= 1;
+            if (keys['d']) moveDirection.x += 1;
+
+            if (moveDirection.length() > 0) {
+                moveDirection.normalize().multiplyScalar(player.speed);
+                moveDirection.applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(camera.position.x - player.position.x, camera.position.z - player.position.z));
+                player.position.add(moveDirection);
+            }
+
+            // Boundary check for player
+            player.position.x = Math.max(-85, Math.min(85, player.position.x));
+            player.position.z = Math.max(-85, Math.min(85, player.position.z));
+
+            camera.position.copy(player.position);
+
+            // Enemy spawning
+            spawnCounter++;
+            if (spawnCounter >= spawnInterval && enemies.length < 15) {
+                spawnEnemy();
+                spawnCounter = 0;
+            }
+
+            // Update enemies
+            enemies.forEach(enemy => {
+                enemy.update(player.position, deltaTime);
+            });
+
+            // Health regeneration (slow)
+            if (player.health < player.maxHealth && Math.random() < 0.01) {
+                player.health = Math.min(player.maxHealth, player.health + 1);
+                updateUI();
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        updateUI();
+        animate();
+    </script>
+</body>
+</html>
